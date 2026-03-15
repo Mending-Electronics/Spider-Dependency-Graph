@@ -1,0 +1,141 @@
+{
+  "name": "spider-dependency-graph",
+  "displayName": "Spider Dependency Graph",
+  "description": "Visualize project dependencies as an interactive spider web graph",
+  "version": "0.0.1",
+
+  "publisher": "AlexandreJALLET",
+  "author": {
+    "name": "Alexandre JALLET"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Mending-Electronics/"
+  },
+  
+  "icon": "assets/extension-icon.png",
+  "galleryBanner": {
+    "color": "#42b883",
+    "theme": "dark"
+  },
+
+
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Other",
+    "Visualization"
+  ],
+  "activationEvents": [
+    "onCommand:spider.showDependencyGraph",
+    "onCommand:spider.openDependencyGraph"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "spider",
+          "title": "Spider",
+          "icon": "assets/favicon.svg"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "spider.showDependencyGraph",
+        "title": "Show Dependency Graph",
+        "category": "Spider",
+        "icon": "$(graph)"
+      },
+      {
+        "command": "spider.openDependencyGraph",
+        "title": "Open Dependency Graph (VSCode or Browser)",
+        "category": "Spider",
+        "icon": "$(globe)"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "spider.showDependencyGraph",
+        "key": "ctrl+alt+g",
+        "mac": "cmd+alt+g",
+        "when": "workspaceHasFiles"
+      },
+      {
+        "command": "spider.openDependencyGraph",
+        "key": "ctrl+alt+shift+g",
+        "mac": "cmd+alt+shift+g",
+        "when": "workspaceHasFiles"
+      }
+    ],
+    "views": {
+      "spider": [
+        {
+          "id": "spiderDependencyGraph",
+          "name": "Dependencies",
+          "when": "workspaceHasFiles",
+          "icon": "assets/favicon.svg"
+        }
+      ]
+    },
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "spider.showDependencyGraph"
+        },
+        {
+          "command": "spider.openDependencyGraph"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "spider.showDependencyGraph",
+          "when": "workspaceHasFiles",
+          "group": "navigation"
+        },
+        {
+          "command": "spider.openDependencyGraph",
+          "when": "workspaceHasFiles",
+          "group": "navigation"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "spider.showDependencyGraph",
+          "when": "workspaceHasFiles",
+          "group": "navigation"
+        }
+      ],
+      "statusBar": [
+        {
+          "command": "spider.showDependencyGraph",
+          "when": "workspaceHasFiles",
+          "group": "navigation",
+          "text": "$(graph) Graph"
+        },
+        {
+          "command": "spider.openDependencyGraph",
+          "when": "workspaceHasFiles",
+          "group": "navigation",
+          "text": "$(globe) Graph"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.75.0",
+    "@types/node": "16.x",
+    "typescript": "^4.9.4"
+  },
+  "dependencies": {
+    "vis-network": "^9.1.6"
+  }
+}
