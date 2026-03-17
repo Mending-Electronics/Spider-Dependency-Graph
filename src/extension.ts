@@ -58,15 +58,36 @@ export function activate(context: vscode.ExtensionContext) {
                 return;
             }
 
-            const html = graphProvider.getWebviewContent(dependencies);
+            const html = graphProvider.getWebviewContentForBrowser(dependencies);
 
             if (!html) {
                 vscode.window.showErrorMessage('Failed to generate graph HTML for browser.');
                 return;
             }
 
-            const filePath = path.join(os.tmpdir(), `spider-dependency-graph-${Date.now()}.html`);
-            fs.writeFileSync(filePath, html, 'utf8');
+            // Create temporary directory
+            const tempDir = path.join(os.tmpdir(), `spider-dependency-graph-${Date.now()}`);
+            fs.mkdirSync(tempDir, { recursive: true });
+            
+            // Copy all required assets to temp directory
+            const assetsDir = path.join(__dirname, 'src');
+            
+            // Copy CSS files
+            fs.mkdirSync(path.join(tempDir, 'css'), { recursive: true });
+            fs.copyFileSync(path.join(assetsDir, 'css', 'bootstrap.min.css'), path.join(tempDir, 'css', 'bootstrap.min.css'));
+            fs.copyFileSync(path.join(assetsDir, 'css', 'bootstrap-icons.css'), path.join(tempDir, 'css', 'bootstrap-icons.css'));
+            
+            // Copy JS files
+            fs.mkdirSync(path.join(tempDir, 'js'), { recursive: true });
+            fs.copyFileSync(path.join(assetsDir, 'js', 'bootstrap.bundle.min.js'), path.join(tempDir, 'js', 'bootstrap.bundle.min.js'));
+            fs.copyFileSync(path.join(assetsDir, 'js', 'color-mode.js'), path.join(tempDir, 'js', 'color-mode.js'));
+            fs.copyFileSync(path.join(assetsDir, 'js', 'vis-network.min.js'), path.join(tempDir, 'js', 'vis-network.min.js'));
+            
+            // Update HTML to use relative paths
+            const updatedHtml = html.replace(/src\//g, '');
+            
+            const filePath = path.join(tempDir, 'index.html');
+            fs.writeFileSync(filePath, updatedHtml, 'utf8');
             await vscode.env.openExternal(vscode.Uri.file(filePath));
         } catch (error) {
             vscode.window.showErrorMessage(`Error scanning dependencies: ${error}`);

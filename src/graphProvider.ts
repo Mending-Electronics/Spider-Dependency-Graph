@@ -36,16 +36,33 @@ export class GraphProvider implements vscode.TreeDataProvider<DependencyItem> {
             vscode.ViewColumn.One,
             {
                 enableScripts: true,
-                retainContextWhenHidden: true
+                retainContextWhenHidden: true,
+                localResourceRoots: [this._extensionUri]
             }
         );
 
-        panel.webview.html = this.getWebviewContent(projectStructure);
+        panel.webview.html = this.getWebviewContentWithWebview(projectStructure, panel.webview);
     }
 
     public getWebviewContent(projectStructure: ProjectStructure): string {
+        return this.getWebviewContentWithUri(projectStructure, this._extensionUri);
+    }
+
+    public getWebviewContentForBrowser(projectStructure: ProjectStructure): string {
+        return this.getWebviewContentWithUri(projectStructure, null);
+    }
+
+    public getWebviewContentWithWebview(projectStructure: ProjectStructure, webview: vscode.Webview): string {
+        return this.getWebviewContentWithUri(projectStructure, this._extensionUri, webview);
+    }
+
+    private getWebviewContentWithUri(projectStructure: ProjectStructure, extensionUri: vscode.Uri | null, webview?: vscode.Webview): string {
         const graphData = this.prepareGraphData(projectStructure);
         const depMapping = this.prepareDependencyMapping(projectStructure);
+        
+        const scriptSrc = extensionUri && webview ? 
+            `${webview.asWebviewUri(extensionUri)}/src/js/vis-network.min.js` : 
+            'src/js/vis-network.min.js';
         
         return `<!DOCTYPE html>
 <html lang="en">
@@ -53,21 +70,34 @@ export class GraphProvider implements vscode.TreeDataProvider<DependencyItem> {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Dependency Graph</title>
-    <script src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
+    <!-- <script src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script> -->
+    <script src="${scriptSrc}"></script>
+    <link href="${extensionUri && webview ? `${webview.asWebviewUri(extensionUri)}/src/css/bootstrap.min.css` : 'src/css/bootstrap.min.css'}" rel="stylesheet">
+    <link href="${extensionUri && webview ? `${webview.asWebviewUri(extensionUri)}/src/css/bootstrap-icons.css` : 'src/css/bootstrap-icons.css'}" rel="stylesheet">
+    <script src="${extensionUri && webview ? `${webview.asWebviewUri(extensionUri)}/src/js/bootstrap.bundle.min.js` : 'src/js/bootstrap.bundle.min.js'}"></script>
+    <script src="${extensionUri && webview ? `${webview.asWebviewUri(extensionUri)}/src/js/color-mode.js` : 'src/js/color-mode.js'}"></script>
     <style>
+        :root {
+            --bs-primary: #006782;
+            --bs-primary-hover: #005570;
+            --bs-primary-rgb: 0, 103, 130;
+        }
+        
         body, html {
             margin: 0;
             padding: 0;
             height: 100%;
-            font-family: Arial, sans-serif;
-            background-color: #f5f5f5;
+            font-family: system-ui, -apple-system, sans-serif;
+            background-color: #f8f9fa;
         }
+        
         body {
             overflow: hidden;
         }
+        
         #graph {
             position: absolute;
-            top: 60px;
+            top: 60px; /* Adjusted for navbar height */
             left: 0;
             right: 0;
             bottom: 0;
@@ -76,142 +106,243 @@ export class GraphProvider implements vscode.TreeDataProvider<DependencyItem> {
                 linear-gradient(rgba(200, 200, 200, 0.2) 1px, transparent 1px),
                 linear-gradient(90deg, rgba(200, 200, 200, 0.2) 1px, transparent 1px);
             background-size: 20px 20px;
+            z-index: 2
         }
+        
         #graph canvas {
             position: relative;
             z-index: 10;
         }
+        
         #errorBanner {
             position: absolute;
-            top: 70px;
+            top: 130px; /* Adjusted for navbar height */
             left: 10px;
             z-index: 2000;
-            background: rgba(255, 80, 80, 0.95);
+            background: rgba(220, 53, 69, 0.95);
             color: #fff;
-            padding: 10px 12px;
-            border-radius: 6px;
-            font-size: 12px;
+            padding: 12px 16px;
+            border-radius: 8px;
+            font-size: 14px;
             max-width: 420px;
             display: none;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
         }
+        
+        /* Custom Bootstrap overrides */
+        .btn-primary {
+            background-color: var(--bs-primary) !important;
+            border-color: var(--bs-primary) !important;
+            color: white !important;
+        }
+        
+        .btn-primary:hover {
+            background-color: var(--bs-primary-hover) !important;
+            border-color: var(--bs-primary-hover) !important;
+        }
+        
+        .form-check-input:checked {
+            background-color: var(--bs-primary);
+            border-color: var(--bs-primary);
+        }
+        
+        .form-range::-webkit-slider-thumb {
+            background: var(--bs-primary);
+        }
+        
+        .form-range::-moz-range-thumb {
+            background: var(--bs-primary);
+        }
+        
+        .form-range::-webkit-slider-thumb:hover {
+            background: #6ea5b6;
+        }
+        
+        .form-range::-moz-range-thumb:hover {
+            background: #6ea5b6;
+        }
+        
+        .form-range::-webkit-slider-thumb:active {
+            background: #6ea5b6;
+        }
+        
+        .form-range::-moz-range-thumb:active {
+            background: #6ea5b6;
+        }
+        
+        .navbar {
+            background-color: var(--bs-primary) !important;
+        }
+        
         .controls {
-            position: absolute;
-            top: 10px;
-            left: 10px;
-            z-index: 1000;
             background: rgba(255, 255, 255, 0.95);
-            padding: 10px;
-            border-radius: 5px;
-            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
-            display: flex;
-            gap: 10px;
+            backdrop-filter: blur(10px);
+            border-bottom: 1px solid #dee2e6;
+        }
+        
+        .legend .card-header {
+            background-color: var(--bs-primary) !important;
+            color: white;
+            border-bottom: none;
+        }
+        
+        /* Navbar styles */
+        .navbar {
+            min-height: 55px;
+        }
+        
+        
+        .navbar-nav {
             align-items: center;
         }
-        .controls input[type="text"] {
-            padding: 5px 10px;
-            border: 1px solid #ddd;
-            border-radius: 3px;
-            width: 200px;
-        }
-        .controls button {
-            margin: 2px;
-            padding: 5px 10px;
-            border: 1px solid #ccc;
-            background: #f0f0f0;
-            border-radius: 3px;
-            cursor: pointer;
-        }
-        .controls button:hover {
-            background: #e0e0e0;
-        }
-        .controls label {
+        
+        .nav-item {
             display: flex;
             align-items: center;
-            gap: 5px;
-            font-size: 12px;
         }
-        .legend {
-            position: absolute;
-            bottom: 10px;
-            left: 10px;
-            z-index: 1000;
-            background: rgba(255, 255, 255, 0.95);
-            padding: 10px;
-            border-radius: 5px;
-            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
-        }
-        .legend h4 {
-            margin: 0 0 10px 0;
-            font-size: 14px;
-        }
-        .legend-item {
-            display: flex;
-            align-items: center;
-            margin: 5px 0;
-            font-size: 12px;
-        }
-        .legend-color {
-            width: 12px;
-            height: 12px;
-            border-radius: 50%;
-            margin-right: 8px;
-            border: 1px solid #ccc;
-        }
-        .info {
-            position: absolute;
-            bottom: 10px;
-            right: 10px;
-            z-index: 1000;
-            background: rgba(255, 255, 255, 0.95);
-            padding: 10px;
-            border-radius: 5px;
-            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
-            max-width: 300px;
+        
+        .form-label {
+            white-space: nowrap;
         }
     </style>
 </head>
 <body>
-    <div class="controls">
-        <input type="text" placeholder="Search modules..." id="searchInput" onkeyup="filterNodes()">
-        <label><input type="checkbox" id="showNodeModules" checked> Show node_modules</label>
-        <label><input type="checkbox" id="showVirtual" checked> Show virtual module</label>
-        <label><input type="checkbox" id="showLibrary" checked> Show library module</label>
-        <label>
-            Attraction
-            <input type="range" id="attractionSlider" min="-5000" max="-50" step="10" value="-1800" oninput="applyPhysicsSettings()">
-        </label>
-        <label>
-            Min distance
-            <input type="range" id="minDistanceSlider" min="80" max="600" step="10" value="220" oninput="applyPhysicsSettings()">
-        </label>
-        <button onclick="fitNetwork()">Fit to Screen</button>
-        <button onclick="togglePhysics()">Toggle Physics</button>
-        <button onclick="changeLayout('hierarchical')">Hierarchical</button>
-        <button onclick="changeLayout('physics')">Physics</button>
-    </div>
+
+
+        <nav class="navbar navbar-expand-lg bg-primary" data-bs-theme="dark">
+            <div class="container-fluid">
+                <!-- Brand -->
+                <h5 class="navbar-brand text-white d-inline-block me-5 mb-3 font-family-brand">
+                    MENDING
+                    <span class="text-primary-emphasis fs-5">ELECTRONICS</span>
+                </h5>
+                
+                <!-- Mobile toggler -->
+                <button class="navbar-toggler border-0" type="button" data-bs-toggle="collapse" data-bs-target="#navbarResponsive" aria-controls="navbarResponsive" aria-expanded="false" aria-label="Toggle navigation">
+                    <span class="navbar-toggler-icon text-white"></span>
+                </button>
+                
+                <!-- Collapsible content -->
+                <div class="collapse navbar-collapse" id="navbarResponsive">
+                    <div class="navbar-nav">
+
+                        <!-- Search (always visible) -->
+                        <div class="nav-item mb-3">
+                            <input class="form-control" type="search" placeholder="Search modules..." id="searchInput" onkeyup="filterNodes()">
+                        </div>
+
+                         <!-- Attraction -->
+                        <div class="nav-item d-flex align-items-center mb-3">
+                            <label class="form-label text-white mb-0 mx-2">Attraction : </label>
+                            <input type="range" class="form-range" id="attractionSlider" min="-5000" max="-50" step="10" value="-1800" oninput="applyPhysicsSettings()">
+                        </div>
+                        
+                        <!-- Min distance -->
+                        <div class="nav-item d-flex align-items-center mb-3">
+                            <label class="form-label text-white mb-0 mx-2">Distance :</label>
+                            <input type="range" class="form-range" id="minDistanceSlider" min="80" max="600" step="10" value="220" oninput="applyPhysicsSettings()">
+                        </div>
+                        
+                        <!-- Buttons -->
+                        <div class="nav-item mb-3">
+                            <button class="btn btn-primary" onclick="fitNetwork()">Fit</button>
+                        </div>
+                        
+                        <div class="nav-item mb-3">
+                            <button class="btn btn-primary" onclick="togglePhysics()">Toggle Physics</button>
+                        </div>
+                        <div class="nav-item mb-3">
+                            <button class="btn btn-primary" onclick="changeLayout('hierarchical')">Layout Hierarchical</button>
+                        </div>
+                        <div class="nav-item mb-3">
+                            <button class="btn btn-primary" onclick="changeLayout('physics')">Layout Physics</button>
+                        </div>
+                        
+                    </div>
+                </div>
+            </div>
+        </nav>
+
     
     <div id="errorBanner"></div>
     <div id="graph"></div>
     
-    <div class="legend">
-        <h4>File Types</h4>
-        <div class="legend-item"><div class="legend-color" style="background-color: #3178c6;"></div>TypeScript (.ts)</div>
-        <div class="legend-item"><div class="legend-color" style="background-color: #f7df1e;"></div>JavaScript (.js)</div>
-        <div class="legend-item"><div class="legend-color" style="background-color: #1572b6;"></div>CSS (.css)</div>
-        <div class="legend-item"><div class="legend-color" style="background-color: #e34f26;"></div>HTML (.html)</div>
-        <div class="legend-item"><div class="legend-color" style="background-color: #4fc08d;"></div>Vue (.vue)</div>
-        <div class="legend-item"><div class="legend-color" style="background-color: #ff6b6b;"></div>Component</div>
-        <div class="legend-item"><div class="legend-color" style="background-color: #cf649a;"></div>SCSS/SASS</div>
-        <div class="legend-item"><div class="legend-color" style="background-color: #777bb4;"></div>PHP (.php)</div>
-        <div class="legend-item"><div class="legend-color" style="background-color: #666666;"></div>Other</div>
+    <div class="legend card position-absolute bottom-0 start-0 m-3" style="z-index: 1000; max-width: 250px;">
+        <div class="card-header">
+            <h5 class="card-title mb-0">File Types</h5>
+        </div>
+        <div class="card-body bg-white p-2">
+            <div class="legend-item form-check d-flex align-items-center mb-2">
+                <input type="checkbox" class="form-check-input me-2" id="filter-ts" checked onchange="filterByExtension()">
+                <div class="legend-color rounded-circle me-2" style="width: 12px; height: 12px; background-color: #3178c6;"></div>
+                <label class="form-check-label flex-grow-1" for="filter-ts">TypeScript (.ts)</label>
+            </div>
+            <div class="legend-item form-check d-flex align-items-center mb-2">
+                <input type="checkbox" class="form-check-input me-2" id="filter-js" checked onchange="filterByExtension()">
+                <div class="legend-color rounded-circle me-2" style="width: 12px; height: 12px; background-color: #f7df1e;"></div>
+                <label class="form-check-label flex-grow-1" for="filter-js">JavaScript (.js)</label>
+            </div>
+            <div class="legend-item form-check d-flex align-items-center mb-2">
+                <input type="checkbox" class="form-check-input me-2" id="filter-css" checked onchange="filterByExtension()">
+                <div class="legend-color rounded-circle me-2" style="width: 12px; height: 12px; background-color: #1572b6;"></div>
+                <label class="form-check-label flex-grow-1" for="filter-css">CSS (.css)</label>
+            </div>
+            <div class="legend-item form-check d-flex align-items-center mb-2">
+                <input type="checkbox" class="form-check-input me-2" id="filter-html" checked onchange="filterByExtension()">
+                <div class="legend-color rounded-circle me-2" style="width: 12px; height: 12px; background-color: #e34f26;"></div>
+                <label class="form-check-label flex-grow-1" for="filter-html">HTML (.html)</label>
+            </div>
+            <div class="legend-item form-check d-flex align-items-center mb-2">
+                <input type="checkbox" class="form-check-input me-2" id="filter-vue" checked onchange="filterByExtension()">
+                <div class="legend-color rounded-circle me-2" style="width: 12px; height: 12px; background-color: #4fc08d;"></div>
+                <label class="form-check-label flex-grow-1" for="filter-vue">Vue (.vue)</label>
+            </div>
+            <div class="legend-item form-check d-flex align-items-center mb-2">
+                <input type="checkbox" class="form-check-input me-2" id="filter-component" checked onchange="filterByExtension()">
+                <div class="legend-color rounded-circle me-2" style="width: 12px; height: 12px; background-color: #ff6b6b;"></div>
+                <label class="form-check-label flex-grow-1" for="filter-component">Component</label>
+            </div>
+            <div class="legend-item form-check d-flex align-items-center mb-2">
+                <input type="checkbox" class="form-check-input me-2" id="filter-scss" checked onchange="filterByExtension()">
+                <div class="legend-color rounded-circle me-2" style="width: 12px; height: 12px; background-color: #cf649a;"></div>
+                <label class="form-check-label flex-grow-1" for="filter-scss">SCSS/SASS</label>
+            </div>
+            <div class="legend-item form-check d-flex align-items-center mb-2">
+                <input type="checkbox" class="form-check-input me-2" id="filter-php" checked onchange="filterByExtension()">
+                <div class="legend-color rounded-circle me-2" style="width: 12px; height: 12px; background-color: #777bb4;"></div>
+                <label class="form-check-label flex-grow-1" for="filter-php">PHP (.php)</label>
+            </div>
+            <div class="legend-item form-check d-flex align-items-center mb-2">
+                <input type="checkbox" class="form-check-input me-2" id="filter-py" checked onchange="filterByExtension()">
+                <div class="legend-color rounded-circle me-2" style="width: 12px; height: 12px; background-color: #0969da;"></div>
+                <label class="form-check-label flex-grow-1" for="filter-py">Python (.py)</label>
+            </div>
+            <div class="legend-item form-check d-flex align-items-center mb-2">
+                <input type="checkbox" class="form-check-input me-2" id="filter-dart" checked onchange="filterByExtension()">
+                <div class="legend-color rounded-circle me-2" style="width: 12px; height: 12px; background-color: #00B4AB;"></div>
+                <label class="form-check-label flex-grow-1" for="filter-dart">Dart (.dart)</label>
+            </div>
+            <div class="legend-item form-check d-flex align-items-center mb-2">
+                <input type="checkbox" class="form-check-input me-2" id="filter-other" checked onchange="filterByExtension()">
+                <div class="legend-color rounded-circle me-2" style="width: 12px; height: 12px; background-color: #666666;"></div>
+                <label class="form-check-label flex-grow-1" for="filter-other">Other</label>
+            </div>
+            <button id="showAllBtn" class="btn btn-primary btn-sm w-100 mt-2" onclick="toggleAllExtensions()">Show All</button>
+        </div>
     </div>
     
-    <div class="info">
-        <h3>Project Statistics</h3>
-        <p><strong>Files:</strong> ${projectStructure.files.length}</p>
-        <p><strong>Dependencies:</strong> ${projectStructure.dependencies.length}</p>
-        <p><strong>Root:</strong> ${projectStructure.root}</p>
+    <!--
+    <div class="info card position-absolute bottom-0 end-0 m-3" style="z-index: 1000; max-width: 300px;">
+        <div class="card-header bg-primary text-white">
+            <h5 class="card-title mb-0">Project Statistics</h5>
+        </div>
+        <div class="card-body bg-white">
+            <p class="mb-2"><strong>Files:</strong> ${projectStructure.files.length}</p>
+            <p class="mb-2"><strong>Dependencies:</strong> ${projectStructure.dependencies.length}</p>
+            <p class="mb-0"><strong>Root:</strong> ${projectStructure.root}</p>
+        </div>
     </div>
+    -->
 
     <script>
         const graphData = ${JSON.stringify(graphData)};
@@ -515,7 +646,9 @@ export class GraphProvider implements vscode.TreeDataProvider<DependencyItem> {
                 '.css': '#1572b6',
                 '.scss': '#cf649a',
                 '.sass': '#cf649a',
-                '.php': '#777bb4'
+                '.php': '#777bb4',
+                '.py': '#0969da',
+                '.dart': '#00B4AB'
             };
             return colors[extension] || '#666';
         }
@@ -612,6 +745,124 @@ export class GraphProvider implements vscode.TreeDataProvider<DependencyItem> {
             } else {
                 network.unselectAll();
             }
+        }
+
+        function filterByExtension() {
+            const nodes = window.__spiderNodes;
+            const edges = window.__spiderEdges;
+            const network = window.__spiderNetwork;
+            if (!nodes || !edges || !network) return;
+
+            // Get extension filter states
+            const filters = {
+                '.ts': document.getElementById('filter-ts').checked,
+                '.js': document.getElementById('filter-js').checked,
+                '.css': document.getElementById('filter-css').checked,
+                '.html': document.getElementById('filter-html').checked,
+                '.vue': document.getElementById('filter-vue').checked,
+                'component': document.getElementById('filter-component').checked,
+                '.scss': document.getElementById('filter-scss').checked,
+                '.sass': document.getElementById('filter-scss').checked,
+                '.php': document.getElementById('filter-php').checked,
+                '.py': document.getElementById('filter-py').checked,
+                '.dart': document.getElementById('filter-dart').checked,
+                'other': document.getElementById('filter-other').checked,
+                '.cdn': document.getElementById('filter-other').checked // CDN files use .cdn extension
+            };
+
+            // Apply filters to nodes
+            nodes.forEach(function(n) {
+                const ext = (n.fileInfo && n.fileInfo.extension) ? n.fileInfo.extension : '';
+                let isVisible = false;
+
+                // Check if extension should be visible
+                if (filters[ext]) {
+                    isVisible = true;
+                } else if (ext === '.scss' || ext === '.sass') {
+                    isVisible = filters['.scss']; // Both SCSS and SASS use same filter
+                } else if (ext === '.cdn') {
+                    isVisible = filters['other']; // CDN files use other filter
+                } else if (!filters[ext] && ext !== '' && !Object.keys(filters).includes(ext)) {
+                    isVisible = filters['other']; // Unrecognized extensions use other filter
+                }
+
+                nodes.update({
+                    id: n.id,
+                    hidden: !isVisible
+                });
+            });
+
+            // Filter edges based on visible nodes
+            const visibleNodeIds = new Set();
+            nodes.forEach(function(n) {
+                if (!n.hidden) {
+                    visibleNodeIds.add(n.id);
+                }
+            });
+
+            edges.forEach(function(e) {
+                const fromVisible = visibleNodeIds.has(e.from);
+                const toVisible = visibleNodeIds.has(e.to);
+                edges.update({
+                    id: e.id,
+                    hidden: !(fromVisible && toVisible)
+                });
+            });
+
+            // Update button text based on current state
+            updateToggleButton();
+        }
+
+        function updateToggleButton() {
+            const button = document.getElementById('showAllBtn');
+            const checkboxes = [
+                'filter-ts', 'filter-js', 'filter-css', 'filter-html', 'filter-vue',
+                'filter-component', 'filter-scss', 'filter-php', 'filter-py', 'filter-dart', 'filter-other'
+            ];
+            
+            // Check if all are checked
+            let allChecked = true;
+            checkboxes.forEach(id => {
+                const checkbox = document.getElementById(id);
+                if (checkbox && !checkbox.checked) {
+                    allChecked = false;
+                }
+            });
+            
+            // Update button text
+            button.textContent = allChecked ? 'Hide All' : 'Show All';
+        }
+
+        function toggleAllExtensions() {
+            const button = document.getElementById('showAllBtn');
+            const checkboxes = [
+                'filter-ts', 'filter-js', 'filter-css', 'filter-html', 'filter-vue',
+                'filter-component', 'filter-scss', 'filter-php', 'filter-py', 'filter-dart', 'filter-other'
+            ];
+            
+            // Check current state - if all are checked, uncheck all; otherwise, check all
+            let allChecked = true;
+            checkboxes.forEach(id => {
+                const checkbox = document.getElementById(id);
+                if (checkbox && !checkbox.checked) {
+                    allChecked = false;
+                }
+            });
+            
+            // Toggle state
+            const newState = !allChecked;
+            checkboxes.forEach(id => {
+                const checkbox = document.getElementById(id);
+                if (checkbox) {
+                    checkbox.checked = newState;
+                }
+            });
+            
+            // Update button text
+            button.textContent = newState ? 'Hide All' : 'Show All';
+            
+            // Apply the filter
+            filterByExtension();
         }
     </script>
 </body>

@@ -28,7 +28,7 @@ const fs = __importStar(require("fs"));
 const path = __importStar(require("path"));
 class DependencyScanner {
     constructor() {
-        this.supportedExtensions = ['.php', '.html', '.vue', '.js', '.css', '.ts', '.jsx', '.tsx', '.scss', '.sass'];
+        this.supportedExtensions = ['.php', '.html', '.vue', '.js', '.css', '.ts', '.jsx', '.tsx', '.scss', '.sass', '.py', '.dart'];
     }
     async scanProject(rootPath) {
         const files = [];
@@ -99,6 +99,12 @@ class DependencyScanner {
             case '.sass':
                 dependencies.push(...this.analyzeCssDependencies(content, relativePath));
                 break;
+            case '.py':
+                dependencies.push(...this.analyzePythonDependencies(content, relativePath));
+                break;
+            case '.dart':
+                dependencies.push(...this.analyzeDartDependencies(content, relativePath));
+                break;
         }
         return dependencies
             .map((d) => ({
@@ -121,6 +127,10 @@ class DependencyScanner {
         // Convert absolute web path to project-relative
         if (v.startsWith('/'))
             v = v.replace(/^\/+/, '');
+        // Handle Python templates: if no path separator, assume templates/ folder
+        if (!v.includes('/') && !v.includes('\\') && v.endsWith('.html')) {
+            v = 'templates/' + v;
+        }
         return v;
     }
     analyzeJavaScriptDependencies(content, filePath) {
@@ -199,10 +209,35 @@ class DependencyScanner {
         const lines = content.split('\n');
         // PHP include, require, include_once, require_once
         const phpRegex = /(include|require|include_once|require_once)\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
+        // Same but without parentheses: require_once '...';
+        const phpNoParenRegex = /(include|require|include_once|require_once)\s+['"]([^'"]+)['"]/g;
+        // __DIR__ concatenations: require_once __DIR__ . '/../Core/Database.php';
+        const phpDirConcatRegex = /(include|require|include_once|require_once)\s+([^;]+);/g;
         // HTML tags in PHP (echo, print)
         const htmlTagRegex = /<(?:script|link|img)\s+[^>]*?(?:src|href)\s*=\s*['"]([^'"]+)['"][^>]*>/g;
         // Vue components in PHP templates
         const vueComponentRegex = /<([A-Z][a-zA-Z0-9-]*)[^>]*>/g;
+        const extractPhpConcatPaths = (expr) => {
+            const out = [];
+            if (!expr)
+                return out;
+            const s = expr;
+            // Extract all quoted strings in concatenation; keep only those that look like paths.
+            const strRe = /['"]([^'"]+)['"]/g;
+            let m;
+            while ((m = strRe.exec(s)) !== null) {
+                const v = (m[1] || '').trim();
+                if (!v)
+                    continue;
+                // Ignore pure variables/templates
+                if (v.includes('$'))
+                    continue;
+                // Heuristic: contains a slash or endswith .php
+                if (v.includes('/') || v.endsWith('.php'))
+                    out.push(v);
+            }
+            return out;
+        };
         lines.forEach((line, index) => {
             let match;
             // PHP includes/requires
@@ -213,6 +248,27 @@ class DependencyScanner {
                     type: 'include',
                     line: index + 1
                 });
+            }
+            while ((match = phpNoParenRegex.exec(line)) !== null) {
+                dependencies.push({
+                    from: filePath,
+                    to: match[2],
+                    type: 'include',
+                    line: index + 1
+                });
+            }
+            // __DIR__ / concat patterns
+            while ((match = phpDirConcatRegex.exec(line)) !== null) {
+                const expr = match[2] || '';
+                const parts = extractPhpConcatPaths(expr);
+                for (const p of parts) {
+                    dependencies.push({
+                        from: filePath,
+                        to: p,
+                        type: 'include',
+                        line: index + 1
+                    });
+                }
             }
             // HTML tags with src/href
             while ((match = htmlTagRegex.exec(line)) !== null) {
@@ -258,6 +314,12 @@ class DependencyScanner {
         const cssImportRegex = /@import\s+['"]([^'"]+)['"];/g;
         // CSS url() in style tags
         const cssUrlRegex = /url\s*\(\s*['"]?([^'")\s]+)['"]?\s*\)/g;
+        // Jinja / Django templates
+        const jinjaIncludeRegex = /{%-?\s*include\s+['"]([^'"]+)['"][^%]*%}/g;
+        const jinjaExtendsRegex = /{%-?\s*extends\s+['"]([^'"]+)['"][^%]*%}/g;
+        const jinjaImportRegex = /{%-?\s*import\s+['"]([^'"]+)['"][^%]*%}/g;
+        const djangoStaticRegex = /{%-?\s*static\s+['"]([^'"]+)['"][^%]*%}/g;
+        const urlForStaticRegex = /url_for\(\s*['\"]static['\"]\s*,\s*filename\s*=\s*['\"]([^'\"]+)['\"]\s*\)/g;
         lines.forEach((line, index) => {
             let match;
             // Script tags
@@ -323,6 +385,22 @@ class DependencyScanner {
                     type: 'link',
                     line: index + 1
                 });
+            }
+            // Jinja/DTL template deps
+            while ((match = jinjaIncludeRegex.exec(line)) !== null) {
+                dependencies.push({ from: filePath, to: match[1], type: 'template', line: index + 1 });
+            }
+            while ((match = jinjaExtendsRegex.exec(line)) !== null) {
+                dependencies.push({ from: filePath, to: match[1], type: 'template', line: index + 1 });
+            }
+            while ((match = jinjaImportRegex.exec(line)) !== null) {
+                dependencies.push({ from: filePath, to: match[1], type: 'template', line: index + 1 });
+            }
+            while ((match = djangoStaticRegex.exec(line)) !== null) {
+                dependencies.push({ from: filePath, to: match[1], type: 'link', line: index + 1 });
+            }
+            while ((match = urlForStaticRegex.exec(line)) !== null) {
+                dependencies.push({ from: filePath, to: match[1], type: 'link', line: index + 1 });
             }
         });
         return dependencies;
@@ -394,6 +472,103 @@ class DependencyScanner {
                     type: 'link',
                     line: index + 1
                 });
+            }
+        });
+        return dependencies;
+    }
+    analyzePythonDependencies(content, filePath) {
+        const dependencies = [];
+        const lines = content.split('\n');
+        // import x.y as z
+        const importRegex = /^\s*import\s+([a-zA-Z0-9_\.]+)(?:\s+as\s+\w+)?/;
+        // from x.y import z
+        const fromImportRegex = /^\s*from\s+([a-zA-Z0-9_\.]+)\s+import\s+([a-zA-Z0-9_\*\,\s]+)$/;
+        // Flask/Django render_template calls
+        const renderTemplateRegex = /render_template\s*\(\s*['"]([^'"]+)['"][^)]*\)/;
+        // Flask/Django render_template_string calls
+        const renderTemplateStringRegex = /render_template_string\s*\(\s*['"]([^'"]+)['"][^)]*\)/;
+        // Jinja2 template loading
+        const jinjaTemplateRegex = /jinja2\.Template\s*\(\s*['"]([^'"]+)['"][^)]*\)/;
+        // Django template loader
+        const djangoTemplateRegex = /get_template\s*\(\s*['"]([^'"]+)['"][^)]*\)/;
+        // FastAPI Jinja2 templates
+        const fastapiTemplateRegex = /TemplateResponse\s*\(\s*['"]([^'"]+)['"][^)]*\)/;
+        lines.forEach((line, index) => {
+            let m = importRegex.exec(line);
+            if (m && m[1]) {
+                dependencies.push({ from: filePath, to: m[1], type: 'import', line: index + 1 });
+                return;
+            }
+            m = fromImportRegex.exec(line);
+            if (m && m[1]) {
+                dependencies.push({ from: filePath, to: m[1], type: 'import', line: index + 1 });
+                return;
+            }
+            // Check for template rendering calls
+            m = renderTemplateRegex.exec(line);
+            if (m && m[1]) {
+                dependencies.push({ from: filePath, to: m[1], type: 'template', line: index + 1 });
+                return;
+            }
+            m = renderTemplateStringRegex.exec(line);
+            if (m && m[1]) {
+                dependencies.push({ from: filePath, to: m[1], type: 'template', line: index + 1 });
+                return;
+            }
+            m = jinjaTemplateRegex.exec(line);
+            if (m && m[1]) {
+                dependencies.push({ from: filePath, to: m[1], type: 'template', line: index + 1 });
+                return;
+            }
+            m = djangoTemplateRegex.exec(line);
+            if (m && m[1]) {
+                dependencies.push({ from: filePath, to: m[1], type: 'template', line: index + 1 });
+                return;
+            }
+            m = fastapiTemplateRegex.exec(line);
+            if (m && m[1]) {
+                dependencies.push({ from: filePath, to: m[1], type: 'template', line: index + 1 });
+            }
+        });
+        return dependencies;
+    }
+    analyzeDartDependencies(content, filePath) {
+        const dependencies = [];
+        const lines = content.split('\n');
+        // import 'package';
+        const packageImportRegex = /^\s*import\s+['"]([^'"]+)['"](?:\s+as\s+\w+)?/;
+        // import 'file';
+        const fileImportRegex = /^\s*import\s+['"]([^'"]+)['"](?:\s+as\s+\w+)?/;
+        // export import
+        const exportImportRegex = /^\s*export\s+import\s+['"]([^'"]+)['"](?:\s+as\s+\w+)?/;
+        // part directive
+        const partRegex = /^\s*part\s+['"]([^'"]+)['"]/;
+        // part of directive
+        const partOfRegex = /^\s*part\s+of\s+['"]([^'"]+)['"]/;
+        lines.forEach((line, index) => {
+            let m = packageImportRegex.exec(line);
+            if (m && m[1]) {
+                dependencies.push({ from: filePath, to: m[1], type: 'import', line: index + 1 });
+                return;
+            }
+            m = fileImportRegex.exec(line);
+            if (m && m[1]) {
+                dependencies.push({ from: filePath, to: m[1], type: 'import', line: index + 1 });
+                return;
+            }
+            m = exportImportRegex.exec(line);
+            if (m && m[1]) {
+                dependencies.push({ from: filePath, to: m[1], type: 'import', line: index + 1 });
+                return;
+            }
+            m = partRegex.exec(line);
+            if (m && m[1]) {
+                dependencies.push({ from: filePath, to: m[1], type: 'import', line: index + 1 });
+                return;
+            }
+            m = partOfRegex.exec(line);
+            if (m && m[1]) {
+                dependencies.push({ from: filePath, to: m[1], type: 'import', line: index + 1 });
             }
         });
         return dependencies;

@@ -2,7 +2,7 @@
   "name": "spider-dependency-graph",
   "displayName": "Spider Dependency Graph",
   "description": "Visualize project dependencies as an interactive spider web graph",
-  "version": "0.0.1",
+  "version": "0.1.0",
 
   "publisher": "AlexandreJALLET",
   "author": {
